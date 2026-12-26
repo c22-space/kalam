@@ -1,118 +1,164 @@
 # Kalam: A Meta Harness for Your Best Ideas
 
-**Whitepaper, design stage. Status: early design, format and validator not final.**
+**Whitepaper v0.2, design stage.** Authors: Swapnil Singh (Bodmash). Date: 2026-12-26.
+Status: the seed v0 format and validator exist on branch `feat/seed-v0`, unmerged. The CLI, web core, desktop wrapper, and runners are not implemented. No benchmark results exist yet.
 
 ## Abstract
 
-Ideas move faster than execution. A product, a screenplay, a song, or a research project starts as an idea, and the idea is then rewritten inside the tools that build it. Each tool keeps its own version of the work, so the original intent is lost or buried in prompts, configs, and chat logs. Kalam is a harness for the idea itself. It captures what needs to be done in a structured, versioned file. It does not decide how that work gets done. Execution is handed to runners, which can be coding agents, generation services, or Kalam's own minimal runtime. Because the idea is immutable and separate from every runner, runners can be swapped, compared, and discarded without losing the idea.
+Execution is getting cheap. Intent is not. Today the idea behind a product, script, or research task lives inside the tool that executes it, in prompts, configs, and chat history, so each runner change forces a rewrite and each rewrite quietly changes the idea. Kalam separates the two. It stores an idea as a versioned, validated file in one ontology, with every gap marked explicitly. Runners receive an immutable idea version and return outputs, which are recorded against that version. This paper states the thesis, defines the seed v0 file format and its validation rules precisely, and proposes a benchmark protocol for comparing runners on identical input. The format is implemented in part. The benchmark is not.
 
-## 1. The problem
+## 1. Thesis
 
-Most current agent and generation tools combine three things in one place: the intent, the instructions to the model, and the execution. When the tool changes, the intent is trapped in the old tool's format. When the author wants to try a second runner, they rewrite the idea for that runner. Three problems follow:
+An idea should outlive its implementation. Three properties follow from that:
 
-1. **Lock-in.** The idea is expressed in one runner's dialect and cannot move cleanly.
-2. **Drift.** Each rewrite changes the idea a little, and no one can say which version was the original.
-3. **No fair comparison.** Two runners cannot be judged on the same input if the input differs between them.
+1. **Identity.** An idea version has a stable identity derived from its content, so two people can refer to the same idea without ambiguity.
+2. **Immutability.** A version never changes. A change produces a new version that points to its parent. History is never rewritten.
+3. **Replaceability.** Runners consume versions. A runner can be swapped without changing the idea, and two runners can be compared on the same version.
 
-Kalam's position is that the idea should be the first-class record, and everything else should be replaceable.
+Kalam is a harness for the idea and nothing else. It does not decide how work is executed.
 
-## 2. Design principles
+## 2. Positioning
 
-- **The idea is the first-class citizen.** It is a structured file that can be refined down to fine detail.
-- **What, not how.** An idea states the outcome and its constraints. It does not state the tool, model, or steps.
-- **Immutable versions.** An idea version is never edited in place. Its identity is a hash of its normalized content. Any change creates a new version, and versions can branch, as in git.
-- **Missing data is explicit.** Every field is marked as provided, missing, or not applicable. Silence is not allowed to look like intent.
-- **Disposable bodies.** The execution layer (runners, providers, the Kalam UI) can be replaced without changing the idea.
-- **Disk is the source of truth.** Ideas are plain files in a Kalam folder. Git works on them as they are.
+Adjacent work addresses parts of this problem.
 
-## 3. Core concepts
+| Work | What it optimizes or separates | Where it stops, relative to Kalam |
+|---|---|---|
+| Meta-Harness (Lee et al., arXiv 2603.28052) | Searches over harness code for LLM applications, using execution traces | Optimizes the executor. There is no idea format. |
+| Anthropic's meta-harness | Separates the model ("brain") from sandboxes and tools ("hands") | An execution architecture. The idea is not a first-class artifact. |
+| AlphaDiana (arXiv 2610.20675) | Separates benchmark, agent, environment, and scorer | The benchmark specifies a problem, but there is no versioned, ontology-checked idea record. |
+| HER-Bench (arXiv 2612.09903) | A builder writes an executor from a specification, then evolves it | The specification is written once. It is not versioned or validated as a record. |
 
-**Ontology.** A set of rules for one kind of work: for example, a screenplay series or a product requirements document. An ontology defines the fields, their types, and what counts as complete. The assistant uses the ontology to ask for the detail it needs. One idea file uses one ontology.
+Kalam's claim is narrower than "separating spec from execution." It is a versioned, validated, ontology-scoped idea format with explicit missing data, plus a protocol for comparing runners on identical versions. Whether that is useful beyond code is untested.
 
-**Idea.** The first-class record. One file, one ontology, one identity over time.
+## 3. Specification: seed v0 (`kalam/0`)
 
-**Idea version.** An immutable snapshot of an idea. Its hash is its identity. Branching creates a new idea lineage from an existing version.
+This section is normative for seed v0. The reference implementation is `packages/engine/kalam_seed` on branch `feat/seed-v0`.
 
-**Runner.** Any executor that takes an idea version and produces an output. Runners include third-party coding agents, media generators, and Kalam's own runtime. A runner receives the idea and decides how to proceed on gaps: act on what is given, or ask for more.
+### 3.1 Idea file
 
-**Implementation.** One run of one runner against one idea version. Runs are recorded and kept until the user deletes them.
+An idea file is one JSON object with these top-level keys:
 
-**Benchmark.** A comparison of several implementations of the same idea version, so that runners are judged on identical input.
+| Key | Type | Rule |
+|---|---|---|
+| `schema` | string | Must equal `"kalam/0"`. |
+| `id` | string | Must match `^KLM-[A-Z]+-[0-9]{3,}$`. IDs are stable and never reused. |
+| `ontology` | string | Must be a key in the ontology registry. Seed v0 registers only `prd`. |
+| `title` | string | Non-empty after trimming whitespace. |
+| `version` | string | `sha256:` followed by 64 lowercase hex characters. Must equal the canonical hash (3.3). |
+| `parent` | string or null | `null`, or a `version` string of the version this one was derived from. |
+| `fields` | object | Each key is a field name. Each value is a field entry (3.2). |
 
-## 4. Architecture (planned)
+Unknown top-level keys are not defined by seed v0. Validators in this version do not check them.
 
-```
-kalam/
-├── packages/
-│   ├── engine/     parsing, validation, hashing. No UI dependencies.
-│   ├── cli/        command-line interface. Imports engine.
-│   ├── core/       web app core.
-│   └── desktop/    Electron wrapper around core.
-```
+### 3.2 Field entries and states
 
-The engine is the single source of validation. The CLI, the web app, and the runners all depend on it, so there is one definition of a valid idea. The Electron wrapper stays thin. Only `engine` and `cli` are needed first. The rest follow once the engine is stable.
+Each field entry is an object with a `state`:
 
-**Project configuration.** A project has a `kalam.yml` at its root. It names the Kalam folder where ideas live. The name is configurable, so the folder does not have to be called `kalam`.
+- `provided`: must carry a `value` that is a non-empty string after trimming.
+- `missing`: must not carry a `value`. The author has not supplied the field.
+- `not_applicable`: must not carry a `value`. The author has stated the field does not apply.
 
-## 5. The idea file (illustrative)
+Any other state is invalid.
 
-The format follows the seed v0 spec in `spec/seed-v0.md` on branch `feat/seed-v0`. That spec is the only hand-written document in the project. Every other Kalam spec is meant to be written in this format. Field names below are illustrative. The ontology defines the real ones.
+### 3.3 Ontology requirements
+
+Every field the ontology requires must appear in `fields`, even if its state is `missing`. A field that is absent is invalid, which is different from `missing`.
+
+Seed v0 registry:
+
+| Ontology | Required fields |
+|---|---|
+| `prd` | `problem`, `users`, `goals`, `non_goals`, `success_metrics` |
+
+Field names in an idea file are not free text. They are the registry keys for that ontology.
+
+### 3.4 Canonical form and version
+
+The version is computed as follows.
+
+1. Take the idea object and remove the `version` key. Keep all other keys, including `parent`.
+2. Serialize as UTF-8 JSON, with object keys sorted at every level, separators `,` and `:` (no whitespace), and `ensure_ascii=False`.
+3. Hash the bytes with SHA-256. Prefix the hex digest with `sha256:`.
+
+Consequences, verified by the seed v0 test suite:
+
+- Key order and whitespace do not change the version.
+- Any change to content changes the version.
+- Changing `parent` changes the version. This is a decision, not an oversight. An idea's version identifies both its content and its lineage.
+
+### 3.5 Validation
+
+A conforming validator returns a list of errors. An empty list means valid. The validator must check, in addition to the rules above:
+
+- The `version` matches the canonical hash of the file (stale versions are rejected).
+- `parent` is `null` or a valid version string.
+- An unknown ontology is rejected.
+
+### 3.6 Worked example
+
+The following file passes seed v0 validation. Its `version` was computed by the reference canonical hash.
 
 ```json
 {
   "schema": "kalam/0",
-  "id": "KLM-PRD-001",
+  "id": "KLM-PRD-002",
   "ontology": "prd",
   "title": "Onboarding redesign for first-week retention",
-  "version": "sha256:<hex>",
+  "version": "sha256:baafbfad727e3072eba63bbab73cb015c51063fb8acfc54af949478990ad0573",
   "parent": null,
   "fields": {
     "problem": { "state": "provided", "value": "New users drop off before completing setup." },
-    "target_user": { "state": "provided", "value": "Individual users signing up on mobile." },
-    "success_metric": { "state": "missing" },
-    "constraints": { "state": "not_applicable" }
+    "users": { "state": "provided", "value": "Individual users signing up on mobile." },
+    "goals": { "state": "provided", "value": "Raise the share of new users who finish setup in their first week." },
+    "non_goals": { "state": "not_applicable" },
+    "success_metrics": { "state": "missing" }
   }
 }
 ```
 
-A runner that receives this file knows that the success metric is missing. It can proceed with a stated assumption, or it can ask for the metric. Either way, the gap is visible in the record.
+A runner that receives this version knows that success metrics are missing. It can proceed on a stated assumption or ask for the metric. Either way, the gap is in the record.
 
-## 6. Workflow
+### 3.7 Open decisions for schema v1
 
-1. **Capture.** The author creates an idea in an ontology. The assistant asks for missing fields.
-2. **Refine.** Each change produces a new immutable version. Earlier versions remain.
-3. **Hand off.** The author sends a version to one or more runners.
-4. **Record.** Each run is stored with its runner, version, and output.
-5. **Compare.** Runs of the same version are compared. The idea does not change during comparison.
-6. **Iterate.** If the idea is changed, it becomes a new version, and the cycle repeats.
+- Whether the artifact stays JSON or moves to YAML. Seed v0 uses JSON.
+- Whether `missing` is allowed on required fields in v1. Seed v0 allows it.
+- How ontologies are versioned and shared. Seed v0 hardcodes one.
 
-## 7. Relation to existing work
+## 4. Runner model
 
-Kalam is not the first project to separate specification from execution. The research and industry work below addresses adjacent problems, and Kalam's claim should be read against them.
+A runner is any executor that accepts one idea version and returns an output, with a record of what it did.
 
-- **Meta-Harness** (Lee et al., arXiv 2603.28052). An outer-loop system that searches over harness code for LLM applications, using execution traces as feedback. It optimizes the harness, not the idea.
-- **Anthropic's meta-harness.** An orchestration layer that separates the model ("brain") from sandboxes and tools ("hands"). It is an execution architecture, not an idea format.
-- **AlphaDiana** (arXiv 2610.20675). A measurement system that separates benchmark, agent, environment, and scorer. Its benchmark "specifies what problem is to be solved, not how it should be solved," which is close to Kalam's principle.
-- **HER-Bench** (arXiv 2612.09903). A builder writes an executor harness from a specification, then evolves it on a development set.
+- **Input:** a validated idea version, unmodified.
+- **Gap handling:** the runner must either proceed on stated assumptions or ask for the missing fields. Silently filling a gap is a conformance failure.
+- **Output record:** runner identity, idea version hash, timestamp, and output reference. Runs are stored until deleted.
 
-Kalam's narrower claim is this: a spec-first, ontology-aware idea format with immutable versions, explicit missing data, and runner comparison on identical input, for creative and product work as well as code. Whether the format is useful at that scope is the open question this paper does not answer yet.
+Runners may be third-party agents, media generators, or Kalam's own minimal runtime. The protocol does not depend on which.
 
-## 8. Limits and open questions
+## 5. Benchmark protocol (proposed, not implemented)
 
-- **Expressiveness.** Some ideas will not fit a fixed ontology. The format needs an escape path that keeps versioning intact.
-- **Fair comparison.** Runners differ in how they read the same idea. Benchmark design must control for this, or the comparison measures the runner's reading as much as its output.
-- **Ontology authorship.** Who writes ontologies, and how they are versioned and shared, is undecided.
-- **Open decisions from seed v0.** Whether `parent` is included in the version hash, whether the artifact stays JSON or moves to YAML, and whether required fields may be `missing`. The seed spec lists these as blockers for schema v1.
-- **Scope.** Ontology-aware assistance, a validator, and runner benchmarking are three products. The plan is to prove the engine and CLI first.
-- **Claims of novelty.** This paper does not claim that the what-versus-how separation is new. Its contribution is the combination above, and the evidence for it has yet to be produced.
+The core claim is that runners can be compared fairly on the same idea version. The protocol below defines how that comparison should work. It has not been run.
 
-## 9. Status
+1. **Fix the input.** Select one idea version by its hash. No runner receives a modified copy.
+2. **Fix the runners and their configuration.** Record runner name, version, model, and settings. Settings are part of the record.
+3. **Run each runner** against the same version, with the same gap-handling rules. Record each output with its run record.
+4. **Score.** Scoring criteria are defined per ontology before any run. For `prd`, criteria should cover coverage of each required field, consistency with `goals` and `non_goals`, and whether assumptions made for missing fields are stated. Scoring is blind to runner identity where the output allows it.
+5. **Report.** Report every run, including failures, against the version hash. Results are valid only for that version.
 
-- `main` contains a README, an MIT license, and the design statement.
-- Branch `feat/seed-v0` contains the seed v0 spec (`spec/seed-v0.md`), an engine package (`packages/engine/kalam_seed`) with a validator and canonical hash, and tests. It is not merged to `main`.
-- The CLI, the web core, the desktop wrapper, and runners are not implemented.
-- No benchmark results exist. Any claim about performance is a future claim, not a current one.
+Known confounds: runners differ in how they read the same idea. Scores should separate reading quality from output quality where possible. Repeated runs are needed because outputs vary.
 
-## 10. Conclusion
+## 6. Limits
 
-Capability is becoming cheap. Intent is not. Kalam treats the idea as the durable asset and everything else as replaceable. If that holds, an idea should survive a change of runner, a change of tool, and a change of body, and it should stay the same file, with a history of how it changed.
+- **Expressiveness.** Seed v0 has one ontology. Ideas that do not fit `prd` have no home yet.
+- **Ontology authorship.** Who writes ontologies, and how they are versioned, is undecided.
+- **Benchmark validity.** Section 5 is a protocol, not a result. Any claim about runner quality is future work.
+- **Novelty.** This paper does not claim the separation of specification from execution is new. Its contribution is the combined format, versioning, and comparison protocol, and the evidence for it is not yet produced.
+
+## 7. Status and roadmap
+
+- Done: seed v0 spec and reference validator with tests (`feat/seed-v0`, unmerged).
+- Next: resolve the open decisions in 3.7, merge seed v0, implement the `cli` package.
+- Later: runner adapters, benchmark harness, web core, desktop wrapper.
+
+## 8. Conclusion
+
+If execution is cheap, the durable asset is the idea. Kalam makes that asset a versioned, validated file that survives a change of runner, tool, or body. The format is specified here and partly implemented. The claim that it improves outcomes is not yet tested, and this paper does not make it.
