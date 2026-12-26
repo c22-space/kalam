@@ -2,7 +2,7 @@
 
 Kalam is a meta harness for your Best Ideas.
 
-Kalam is a harness for writing down **what** needs to be done. It does not decide **how** it gets done. Implementation is handed to executors, third-party runners, mcps or agents, and Kalam benchmarks them against the same idea. Kalam itself if built using Kalam.
+Kalam is a harness for writing down **what** needs to be done. It does not decide **how** it gets done. Implementation is handed to executors, third-party runners, mcps or agents, and Kalam benchmarks them against the same idea. Kalam itself is built using Kalam.
 
 > Status: early design. The format, schema, and validator are not finished. Expect breaking changes.
 
