@@ -50,11 +50,6 @@ Not available yet. Nothing is published.
 
 Kalam is open source and the design is still moving. Before opening a large change, open an issue to discuss the approach. Keep pull requests small and tied to one requirement.
 
-## Open questions
-
-- Where a branch's parent pointer sits relative to the version hash.
-- How required fields behave when the author skips them.
-- The first ontology to ship.
 
 ## License
 
