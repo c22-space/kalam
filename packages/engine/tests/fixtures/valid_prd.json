@@ -1,0 +1,29 @@
+{
+  "schema": "kalam/0",
+  "id": "KLM-PRD-001",
+  "ontology": "prd",
+  "title": "Kalam seed validator",
+  "version": "sha256:9e244fbd1dec1d74d02db3ac3be6a93be06f6b299db19b9fd0f4a18837fd1755",
+  "parent": null,
+  "fields": {
+    "problem": {
+      "state": "provided",
+      "value": "Idea files have no checkable structure."
+    },
+    "users": {
+      "state": "provided",
+      "value": "Ontology authors and runner implementers."
+    },
+    "goals": {
+      "state": "provided",
+      "value": "A deterministic validator for idea files."
+    },
+    "non_goals": {
+      "state": "provided",
+      "value": "Any UI or runner execution."
+    },
+    "success_metrics": {
+      "state": "missing"
+    }
+  }
+}
