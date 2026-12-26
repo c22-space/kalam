@@ -1,5 +1,7 @@
 # Kalam
 
+Kalam is a meta harness for your Best Ideas.
+
 Kalam is a harness for writing down **what** needs to be done. It does not decide **how** it gets done. Implementation is handed to third-party runners and agents (for example OpenCode or Higgsfield), and Kalam benchmarks them against the same idea.
 
 > Status: early design. The format, schema, and validator are not finished. Expect breaking changes.
