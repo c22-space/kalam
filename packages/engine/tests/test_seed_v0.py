@@ -7,8 +7,6 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1]))
 from kalam_seed import compute_version, validate  # noqa: E402
 
-import utils.transport
-import utils.session
 FIX = pathlib.Path(__file__).parent / "fixtures"
 
 
